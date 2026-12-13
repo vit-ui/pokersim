@@ -1,0 +1,76 @@
+# Arquivo gerado pelo proinit: verificações de commit, conflitos e segredos no CI.
+name: core-merge_safety
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core-merge_safety:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Instalar Commitizen e Gitleaks
+        shell: bash
+        run: |
+          pipx install commitizen==4.19.0
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          printf '%s\n' "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Verificar marcadores de conflito
+        shell: bash
+        run: |
+          if git grep -nE '^(<{7}|>{7})( |$)'; then
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+
+      - name: Validar as mensagens de commit
+        shell: bash
+        env:
+          PREVIOUS_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          head_commit="$GITHUB_SHA"
+          excluded_commits=()
+
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            head_commit="$PR_HEAD_SHA"
+            excluded_commits+=("^$PR_BASE_SHA")
+          elif [[ -n "$PREVIOUS_SHA" && ! "$PREVIOUS_SHA" =~ ^0+$ ]]; then
+            if ! git cat-file -e "$PREVIOUS_SHA^{commit}" 2>/dev/null; then
+              authorization=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 -w 0)
+              GIT_CONFIG_COUNT=1 \
+                GIT_CONFIG_KEY_0=http.extraHeader \
+                GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $authorization" \
+                git fetch --no-tags origin "$PREVIOUS_SHA"
+            fi
+            excluded_commits+=("^$PREVIOUS_SHA")
+          elif [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]] &&
+            git show-ref --verify --quiet "refs/remotes/origin/$DEFAULT_BRANCH"; then
+            excluded_commits+=("^refs/remotes/origin/$DEFAULT_BRANCH")
+          fi
+
+          commits=$(git rev-list --reverse "$head_commit" "${excluded_commits[@]}")
+          message_file=$(mktemp)
+          trap 'rm -f "$message_file"' EXIT
+
+          while IFS= read -r commit; do
+            [[ -n "$commit" ]] || continue
+            git log -1 --format=%B "$commit" > "$message_file"
+            cz check --commit-msg-file "$message_file"
+          done <<< "$commits"
+
+      - name: Verificar segredos no histórico
+        run: gitleaks git --redact .

@@ -1,0 +1,20 @@
+{
+  "release-type": "simple",
+  "initial-version": "0.1.0",
+  "bump-minor-pre-major": true,
+  "include-v-in-tag": true,
+  "changelog-path": "CHANGELOG.md",
+  "changelog-host": "https://github.com",
+  "changelog-type": "default",
+  "include-commit-authors": false,
+  "skip-changelog": false,
+  "draft": false,
+  "prerelease": false,
+  "force-tag-creation": false,
+  "skip-github-release": false,
+  "versioning": "default",
+  "extra-files": [],
+  "packages": {
+    ".": {}
+  }
+}
