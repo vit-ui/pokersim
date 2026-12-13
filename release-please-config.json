@@ -6,7 +6,6 @@
   "changelog-path": "CHANGELOG.md",
   "changelog-host": "https://github.com",
   "changelog-type": "default",
-  "include-commit-authors": false,
   "skip-changelog": false,
   "draft": false,
   "prerelease": false,
